@@ -55,6 +55,26 @@ node unpatch.mjs
 
 This restores the most recent `dist/cli.mjs.bak.*` backup created by `patch.mjs`.
 
+## Auto re-apply after `npm i -g @myflicker/cli` upgrades (macOS)
+
+Upgrades overwrite `dist/cli.mjs`, wiping the patch. To make the patch self-heal, install a launchd LaunchAgent that watches the bundle and re-runs `patch.mjs` whenever the file is replaced:
+
+```bash
+scripts/install-launchd.sh
+```
+
+It writes `~/Library/LaunchAgents/dev.micuks.myflicker-ghostty-notify.plist`, loads it, and runs `patch.mjs` once at install time (idempotent: a no-op if already patched). Logs go to `~/Library/Logs/myflicker-ghostty-notify/{stdout,stderr}.log`.
+
+To remove the watcher (does not undo the patch itself):
+
+```bash
+scripts/uninstall-launchd.sh
+```
+
+If your `cli.mjs` lives somewhere other than the default `npm prefix -g`, pass `MF_CLI_PATH` to `install-launchd.sh` and it will hardcode that path into the plist.
+
+Linux equivalent: a systemd path unit on `PathChanged=` or an `inotifywait` loop pointed at the same file. Not shipped here yet.
+
 ## Guards
 
 The injected code only writes the OSC 9 sequence when **all** of these hold:
@@ -83,7 +103,7 @@ return (()=>{ /* OSC 9 if guards pass */ })(),
 
 ## Caveats
 
-- **Upgrades wipe it.** `npm i -g @myflicker/cli@<newer>` overwrites `dist/cli.mjs`. Re-run `node patch.mjs` after upgrading.
+- **Upgrades wipe it — unless you install the watcher.** `npm i -g @myflicker/cli@<newer>` overwrites `dist/cli.mjs`. Either re-run `node patch.mjs` after upgrading, or install the launchd watcher described above (verified end-to-end: simulated bundle overwrite → marker reappears within ~10s).
 - **Anchor may shift.** The patch matches an exact substring from the bundle. If myflicker reorganizes the `session.send` handler, the script will exit with `anchor not found` instead of corrupting anything.
 - **Bundle-only.** No source-level fix here; this exists because there's no upstream config knob for Ghostty notifications.
 - **No third-party code redistributed.** This repo only ships the patcher; it never bundles myflicker itself.
